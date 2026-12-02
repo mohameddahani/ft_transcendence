@@ -53,28 +53,6 @@ services:
       redis:
         condition: service_healthy
 
-  db-roles:
-    image: postgres:16-alpine
-    container_name: db-roles
-    restart: "no"
-    entrypoint: ["/bin/sh", "/usr/local/bin/apply-roles.sh"]
-    environment:
-      - POSTGRES_USER
-      - POSTGRES_DB
-      - PGPASSWORD=${POSTGRES_PASSWORD}
-      - AI_DB_USER
-      - AI_DB_USER_PASSWORD
-      - REWARDS_DB_USER
-      - REWARDS_DB_PASSWORD
-    volumes:
-      - ./postgres/apply-roles.sh:/usr/local/bin/apply-roles.sh:ro
-      - ./postgres/roles/ai_readonly.sql:/roles/ai_readonly.sql:ro
-      - ./postgres/roles/membership_rewards_writer.sql:/roles/membership_rewards_writer.sql:ro
-    networks: [data]
-    depends_on:
-      backend:
-        condition: service_healthy
-
   frontend:
     build:
       context: ../frontend
@@ -161,6 +139,8 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+      db-roles:
+        condition: service_completed_successfully
 
   redis:
     image: redis:7-alpine
@@ -179,19 +159,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-
-  cert-generator:
-    image: alpine/openssl:3.5.6
-    container_name: cert-generator
-    command: >
-      req -x509 -nodes -days 365 -newkey rsa:2048
-      -keyout /certs/self-signed.key
-      -out /certs/self-signed.crt
-      -subj "/C=FR/ST=Paris/L=Paris/O=Sportium/CN=localhost"
-      -addext "subjectAltName=DNS:localhost,DNS:status.localhost"
-    volumes:
-      - certs:/certs
-    network_mode: none
 
   nginx:
     image: nginx:1.30-alpine
@@ -216,6 +183,45 @@ services:
         condition: service_healthy
       cert-generator:
         condition: service_completed_successfully
+
+  # ============================================================================
+  #                             Service Jobs
+  # ============================================================================
+
+  cert-generator:
+    image: alpine/openssl:3.5.6
+    container_name: cert-generator
+    command: >
+      req -x509 -nodes -days 365 -newkey rsa:2048
+      -keyout /certs/self-signed.key
+      -out /certs/self-signed.crt
+      -subj "/C=FR/ST=Paris/L=Paris/O=Sportium/CN=localhost"
+      -addext "subjectAltName=DNS:localhost,DNS:status.localhost"
+    volumes:
+      - certs:/certs
+    network_mode: none
+
+  db-roles:
+    image: postgres:16-alpine
+    container_name: db-roles
+    restart: "no"
+    entrypoint: ["/bin/sh", "/usr/local/bin/apply-roles.sh"]
+    environment:
+      - POSTGRES_USER
+      - POSTGRES_DB
+      - PGPASSWORD=${POSTGRES_PASSWORD}
+      - AI_DB_USER
+      - AI_DB_USER_PASSWORD
+      - REWARDS_DB_USER
+      - REWARDS_DB_PASSWORD
+    volumes:
+      - ./postgres/apply-roles.sh:/usr/local/bin/apply-roles.sh:ro
+      - ./postgres/roles/ai_readonly.sql:/roles/ai_readonly.sql:ro
+      - ./postgres/roles/membership_rewards_writer.sql:/roles/membership_rewards_writer.sql:ro
+    networks: [data]
+    depends_on:
+      backend:
+        condition: service_healthy
 
   # ============================================================================
   #                                Monitoring
